@@ -62,7 +62,7 @@ class Harness:
         (d / "raw").mkdir(parents=True)
         original = d / "original.jpg"
         original.write_bytes(b"\xff\xd8\xff")
-        run = pipeline._new_run("abcdef012345")
+        run = pipeline._new_run("abcdef012345", 7.0)
 
         stop = threading.Event()
 

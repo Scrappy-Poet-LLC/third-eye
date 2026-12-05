@@ -4,7 +4,7 @@ Working notes for the two of us. A photo taken with a real camera goes in. Three
 
 ## Decisions
 
-- **Clips:** `CLIP_SECONDS`, default **7** (the whole pitch is 3 min). Not looping. They end with a 150 ms fade-out so they don't stop dead. Rendered **strictly one at a time** (parallel is slower on one GPU: 11.8 s vs 10.6 s for three 15 s clips), in the order their prompts arrive. Claude is told the clip length.
+- **Clips:** default **7 s** (the whole pitch is 3 min). `CLIP_SECONDS` sets the default; a slider on the page sets it per run (`POST /api/runs?seconds=N`, 2–60, stored in the browser). Not looping. They end with a 150 ms fade-out so they don't stop dead. Rendered **strictly one at a time** (parallel is slower on one GPU: 11.8 s vs 10.6 s for three 15 s clips), in the order their prompts arrive. Claude is told the clip length.
 - **Live timing (measured):** first clip ready at about 6 s, all three at about 11 s (Sonnet, 7 s clips, warm).
 - **Input:** a photo with real camera EXIF, typically an iPhone HEIC/JPEG sent by AirDrop. Confirmed: AirDrop keeps the EXIF, including GPS, for both HEIC and JPEG (both sample photos arrived that way). **No EXIF means a reject, with no fallback.** Vendor-specific fields are never relied on; optional standard fields degrade gracefully.
 - **Prompts:** SA3 tag prefix plus descriptive prose, about 40–70 words (sized for 7 s). No "loop", no titles, no slot templates. Hidden in the UI and saved in the run folder.

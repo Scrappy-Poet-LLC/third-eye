@@ -29,3 +29,5 @@ button:disabled { cursor: default; }
 .clip audio { flex: 1; }
 .clip-note { flex: 1; color: #999; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [hidden] { display: none !important; }
+#duration { display: flex; align-items: center; gap: 0.5rem; }
+#duration output { min-width: 3rem; }

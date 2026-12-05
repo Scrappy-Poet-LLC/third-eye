@@ -16,6 +16,17 @@ const notes = Object.fromEntries(MODES.map((m) => [m, $('note-' + m)]));
 
 let runToken = 0; // bumped per run so stale polls stop
 
+// Clip length: kept across uploads and page reloads.
+const secondsInput = $('seconds');
+const secondsOut = $('seconds-out');
+secondsInput.value = localStorage.getItem('third-eye.seconds') || secondsInput.value;
+const showSeconds = () => { secondsOut.textContent = `${secondsInput.value} s`; };
+showSeconds();
+secondsInput.addEventListener('input', () => {
+  showSeconds();
+  localStorage.setItem('third-eye.seconds', secondsInput.value);
+});
+
 function showError(msg) {
   errorBox.textContent = msg;
   errorBox.hidden = !msg;
@@ -86,7 +97,7 @@ async function upload(file) {
   const token = runToken; // a canned click during the POST supersedes this upload
   showError('');
   try {
-    const res = await fetch('/api/runs', { method: 'POST', body: file });
+    const res = await fetch(`/api/runs?seconds=${encodeURIComponent(secondsInput.value)}`, { method: 'POST', body: file });
     const body = await res.json().catch(() => ({}));
     if (token !== runToken) return;
     if (!res.ok) {

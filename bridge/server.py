@@ -9,6 +9,7 @@ GET  /, /app.js, /style.css
 """
 from __future__ import annotations
 
+import urllib.parse
 import json
 import os
 import re
@@ -158,8 +159,17 @@ class Handler(BaseHTTPRequestHandler):
         if len(data) != length:
             self.close_connection = True
             return self._error(400, "Upload was incomplete.", {"Connection": "close"})
+        seconds = None
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        if "seconds" in query:
+            try:
+                seconds = float(query["seconds"][0])
+            except ValueError:
+                seconds = float("nan")
+            if not config.MIN_SECONDS <= seconds <= config.MAX_SECONDS:  # also rejects nan/inf
+                return self._error(400, f"seconds must be between {config.MIN_SECONDS:g} and {config.MAX_SECONDS:g}.")
         try:
-            run_id = pipeline.accept(data)
+            run_id = pipeline.accept(data, seconds)
         except pipeline.Rejected as e:
             return self._error(e.status, e.message)
         except Exception:

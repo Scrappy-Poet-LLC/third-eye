@@ -16,6 +16,10 @@
         Drop a photo here, or click to choose one
         <input id="file" type="file" accept=".jpg,.jpeg,.heic,.heif,image/*">
       </label>
+      <label id="duration">
+        Clip length <input id="seconds" type="range" min="2" max="60" step="1" value="7">
+        <output id="seconds-out">7 s</output>
+      </label>
     </section>
 
     <p id="stage" aria-live="polite"></p>

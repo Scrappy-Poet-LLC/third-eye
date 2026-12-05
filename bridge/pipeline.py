@@ -67,7 +67,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 # ---------------------------------------------------------------- intake (synchronous)
 
-def accept(data: bytes) -> str:
+def accept(data: bytes, seconds: float | None = None) -> str:
     """Validate an upload, take the busy lock and start the pipeline. Returns the run id.
 
     Raises Rejected(415|422|409). Size is checked by the caller before the body is read.
@@ -99,7 +99,7 @@ def accept(data: bytes) -> str:
             (d / "raw").mkdir(parents=True)
             original = d / f"original.{ext}"
             os.replace(tmp, original)
-            run = _new_run(run_id)
+            run = _new_run(run_id, seconds or config.CLIP_SECONDS)
             _write_json(d / "run.json", run)
             threading.Thread(target=_pipeline, args=(run, d, original, exif),
                              name=f"run-{run_id}", daemon=True).start()
@@ -111,7 +111,7 @@ def accept(data: bytes) -> str:
         tmp.unlink(missing_ok=True)
 
 
-def _new_run(run_id: str) -> dict:
+def _new_run(run_id: str, seconds: float) -> dict:
     return {
         "id": run_id,
         "status": "running",
@@ -126,7 +126,7 @@ def _new_run(run_id: str) -> dict:
         "descriptors": None,
         "timings": {},
         "levels": {},
-        "seconds": config.CLIP_SECONDS,
+        "seconds": seconds,
     }
 
 
@@ -182,7 +182,7 @@ def _pipeline(run: dict, d: Path, original: Path, exif: dict) -> None:
             def prompt_worker(mode: str) -> None:
                 result, err = None, None
                 try:
-                    result = claude_step.write_prompt(mode, image_b64, descriptors, config.CLIP_SECONDS,
+                    result = claude_step.write_prompt(mode, image_b64, descriptors, run["seconds"],
                                                       config.CLAUDE_MODEL, deadline)
                 except claude_step.ClaudeStepError as e:
                     err = str(e)
@@ -253,7 +253,7 @@ def _render_one(run: dict, d: Path, mode: str, prompt: str, update, since_start)
         run["timings"][mode]["render_start_s"] = since_start()
     update(start)
     try:
-        render_clip(prompt, config.CLIP_SECONDS, seed, d / "raw" / f"{mode}.wav", timeout=RENDER_TIMEOUT_S)
+        render_clip(prompt, run["seconds"], seed, d / "raw" / f"{mode}.wav", timeout=RENDER_TIMEOUT_S + run["seconds"])
         levels = media.level(d / "raw" / f"{mode}.wav", d / f"{mode}.wav")
         err = None
     except RenderError as e:

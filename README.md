@@ -56,7 +56,7 @@ Tests: `python3 -m unittest discover -s tests`
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8000` | Port to listen on (always bound to 127.0.0.1) |
-| `CLIP_SECONDS` | `7` | Length of each clip |
+| `CLIP_SECONDS` | `7` | Default clip length; the page's slider overrides it per run (`POST /api/runs?seconds=N`, 2–60) |
 | `CLAUDE_MODEL` | `sonnet` | Model passed to `claude --model` |
 | `SA3_DIR` | `../stable-audio-3/optimized/mlx` | Folder that contains the `sa3` wrapper |
 | `NO_WARMUP` | unset | Set to `1` to skip the warm-up (for testing) |
