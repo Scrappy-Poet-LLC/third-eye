@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>third-eye</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>third-eye</h1>
+
+    <section id="controls">
+      <button id="canned" type="button" disabled>Play canned example</button>
+      <label id="drop" for="file">
+        Drop a photo here, or click to choose one
+        <input id="file" type="file" accept=".jpg,.jpeg,.heic,.heif,image/*">
+      </label>
+    </section>
+
+    <p id="stage" aria-live="polite"></p>
+    <p id="error" role="alert" hidden></p>
+
+    <img id="photo" alt="Uploaded photo" hidden>
+
+    <section id="clips">
+      <div class="clip"><span>capture</span><audio id="audio-capture" controls preload="auto"></audio><small id="note-capture" class="clip-note"></small></div>
+      <div class="clip"><span>score</span><audio id="audio-score" controls preload="auto"></audio><small id="note-score" class="clip-note"></small></div>
+      <div class="clip"><span>express</span><audio id="audio-express" controls preload="auto"></audio><small id="note-express" class="clip-note"></small></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

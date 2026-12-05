@@ -1,0 +1,2 @@
+- express: begin exactly with "TrackType: Music, VocalType: Instrumental". An abstract sonification of the image itself, not its story: render its textures, contrast, light, colour temperature and composition as sound-design language (granular textures, drones, noise colour, envelopes, filter movement, stereo placement).
+- It must contain the exact text "{bpm} BPM".

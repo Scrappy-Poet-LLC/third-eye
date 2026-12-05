@@ -1,0 +1,2 @@
+- score: begin exactly with "TrackType: Music, VocalType: Instrumental". Score the photo as if it were a film still: genre, the main instruments and rhythm, mood, arrangement and production character.
+- It must contain the exact text "{bpm} BPM".
