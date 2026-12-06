@@ -1,1 +1,7 @@
-- capture: begin exactly with "TrackType: SFX". The literal sounds the photographed scene would make: the sound sources (objects, materials, people, animals, weather, environment), what they are doing and how often events happen, the microphone perspective and the room or space. Leave out visual traits that make no sound (colours, for example). Describe a short moment with a few events, not an inventory of the whole scene.
+- capture: begin exactly with "TrackType: SFX". A field recording of the sounds this scene would actually make.
+- Structure it the way sound libraries do: the sound sources (objects, materials, people, animals, weather, machines, environment), then what they are doing and how often events happen across the clip, then the recording itself (microphone perspective, distance, the size and character of the space).
+- Three or four distinct, concrete events at most, rather than an inventory of everything visible. Leave out details the model can't render, such as which language people are speaking.
+- No music, melody or instruments unless someone in the scene is actually playing one.
+
+Example of the style, structure and length (an unrelated scene; never reuse its subject, sounds or phrases):
+TrackType: SFX. Close-mic'd field recording at a city bus stop in steady rain: heavy drops drumming on a thin metal shelter roof, water spilling from a gutter onto pavement, then a bus pulling in with a hiss of air brakes and doors folding open. Tyres swish past on wet asphalt in the distance. Small, ringing shelter acoustics up front, wide stereo, soft analog grain.

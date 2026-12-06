@@ -37,13 +37,13 @@ GRAIN = [  # keyed by ISO
     (1600, "subtle tape hiss and warm analog grain"),
     (INF, "gritty analog saturation and crackle"),
 ]
-LIGHT = [  # keyed by light value (LV)
-    (3, "night-time darkness"),
-    (5, "dim dusk light"),
-    (7, "lamplit interior"),
-    (10, "bright interior or overcast daylight"),
-    (13, "clear daylight"),
-    (INF, "blazing sunlight"),
+LIGHT = [  # keyed by light value (LV); phrased as ambience, i.e. how the light sounds
+    (3, "near-silent, hushed ambience with a dark low end"),
+    (5, "subdued, low-lit hush with a softened high end"),
+    (7, "close, warm, intimate ambience"),
+    (10, "even, diffuse ambience"),
+    (13, "open, airy ambience"),
+    (INF, "bright, buzzing open air with a crisp high end"),
 ]
 MOOD = [  # keyed by LV
     (3, "hushed, nocturnal, dark low end"),

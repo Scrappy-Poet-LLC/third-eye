@@ -5,11 +5,12 @@ Write one {mode} prompt for a clip that does not loop. The user message gives th
 {mode_rules}
 
 Style:
-- Descriptive prose in the style of Freesound and AudioSparx library descriptions, 40 to 70 words.
+- Write like a Freesound or AudioSparx library description, which is the kind of text the model was trained on: concrete sound sources, instruments, playing and recording techniques, acoustic space and production terms. Avoid metaphors and storytelling.
+- Descriptive prose, 40 to 70 words, sized to the clip length: a short clip holds a few events or one musical idea, not a whole scene or song.
+- Never state the clip length in the prompt (no "seven seconds"); let the content imply it.
 - Never use the words "loop" or "looping". No song titles, no use-case phrases, no comma-separated tag lists after the prefix.
-- Fit the description to the clip length.
 
-Camera descriptors: the user message gives descriptor phrases for this prompt, derived from the camera's settings. Work the key terms of every phrase into the prompt naturally.
+Camera descriptors: the user message gives descriptor phrases derived from the camera's settings. They are how the photo was taken, and they should shape how the clip sounds: tempo, attack, grain, ambience, depth and stereo width. Translate each one into what it sounds like and work its meaning into the prompt. Prefer sound language; a visual word is fine when it genuinely helps, but avoid it where a sound word works.
 
 Context: an approximate location may be given. Use it only to inform regional flavour (instruments, ambience). Never write coordinates or the location label itself.
 
