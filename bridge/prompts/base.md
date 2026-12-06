@@ -6,7 +6,7 @@ Write one {mode} prompt for a clip that does not loop. The user message gives th
 
 Style:
 - Write like a Freesound or AudioSparx library description, which is the kind of text the model was trained on: concrete sound sources, instruments, playing and recording techniques, acoustic space and production terms. Avoid metaphors and storytelling.
-- Descriptive prose, 40 to 70 words, sized to the clip length: a short clip holds a few events or one musical idea, not a whole scene or song.
+- Descriptive prose, 40 to 70 words, sized to the clip length: a short clip holds a few events or one musical idea; a longer clip can hold more events or a piece that develops, but never a whole scene's inventory or a full song.
 - Never state the clip length in the prompt (no "seven seconds"); let the content imply it.
 - Never use the words "loop" or "looping". No song titles, no use-case phrases, no comma-separated tag lists after the prefix.
 

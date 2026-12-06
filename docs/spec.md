@@ -1,18 +1,20 @@
 # third-eye — spec
 
-Working notes for the two of us. A photo taken with a real camera goes in. Three short clips (7 s by default) come out (capture, score, express). Fixed rules turn the camera's EXIF settings into sound descriptors, Claude writes one Stable Audio prompt per mode, and SA3 Medium renders the clips locally.
+Working notes for the two of us. A photo taken with a real camera goes in. Three clips (30 s by default) come out (capture, score, express). Fixed rules turn the camera's EXIF settings into sound descriptors, Claude writes one Stable Audio prompt per mode, and SA3 Medium renders the clips locally.
 
 ## Decisions
 
-- **Clips:** default **7 s** (the whole pitch is 3 min). `CLIP_SECONDS` sets the default; a slider on the page sets it per run (`POST /api/runs?seconds=N`, 2–60, stored in the browser). Not looping. They end with a 150 ms fade-out so they don't stop dead. Rendered **strictly one at a time** (parallel is slower on one GPU: 11.8 s vs 10.6 s for three 15 s clips), in the order their prompts arrive. Claude is told the clip length (in the user message).
+- **Clips:** default **30 s** (longer compositions; the presenter stops playback early if needed). `CLIP_SECONDS` sets it; the page has no length control (`POST /api/runs?seconds=N`, 2–60, still works from the command line). Not looping. They end with a 150 ms fade-out so they don't stop dead. Rendered **strictly one at a time** (parallel is slower on one GPU: 11.8 s vs 10.6 s for three 15 s clips), in the order their prompts arrive. Claude is told the clip length (in the user message).
+- **Live timing at 30 s (measured, simulated camera, warm):** first clip about 6.4–7.3 s, all three about 14–15 s.
 - **Live timing (measured, 7 s clips, Sonnet, warm, polled from the client):** first prompt about 2.7 s, first clip about 4.5 s, all three about 7.9 s (medians of 14 runs; ranges 4.3–5.6 s and 7.6–9.0 s). 20 s clips: first about 5.7 s, all about 11.7 s. The first run straight after start-up: 5.3 s and 8.7 s. Before the persistent worker and the Claude spares it was about 6 s and 11 s.
 - **Latency budget, first clip (7 s):** upload and EXIF check about 0.15 s, normalise and map about 0.4 s, Claude about 2.2 s, render about 1.7 s. Claude is now the largest part.
-- **Input:** a photo with real camera EXIF, typically an iPhone HEIC/JPEG sent by AirDrop. Confirmed: AirDrop keeps the EXIF, including GPS, for both HEIC and JPEG (both sample photos arrived that way). **No EXIF means a reject, with no fallback.** Vendor-specific fields are never relied on; optional standard fields degrade gracefully.
+- **Camera (live demo):** a Seeed XIAO ESP32S3 Sense + OV3660 on USB running the partner's `UsbCamera.ino`. The bridge owns its serial port (`bridge/camera.py`): auto-discovery by Espressif VID 0x303A, 2 s boot wait, `s`, `p` → `PONG ok`, `v` (live 320x240 preview), and `c` → `IMG` 1600x1200 JPEG with sensor readings. EXIF is added with the kit's own `add_exif`/`exposure_from_sensor` (vendored unchanged in `bridge/camera_kit/`), **with no location**. The photo then goes through `accept()` like an upload. Unplug/replug is handled (retry every 2 s). Dropped photos still work.
+- **Input:** a photo from the USB camera (EXIF written by the kit's code from the sensor registers: shutter, ISO, nominal f/2.0, no GPS), or a dropped photo with real camera EXIF, e.g. an iPhone HEIC/JPEG. Confirmed: AirDrop keeps the EXIF, including GPS, for both HEIC and JPEG (both sample photos arrived that way). **No EXIF means a reject, with no fallback.** Vendor-specific fields are never relied on; optional standard fields degrade gracefully.
 - **Prompts:** SA3 tag prefix plus descriptive prose, about 40–70 words (sized for 7 s). No "loop", no titles, no slot templates. Hidden in the UI and saved in the run folder.
 - **Settings → descriptors:** fixed rules in code (below), not Claude's judgement.
 - **GPS:** sent to Claude as a coarse location (1 dp, about 10 km) for regional flavour. Never logged or served at full precision.
-- **Demo:** one canned run (photo to be chosen for contrast with the live shot) and one live AirDropped photo of the audience. Browser: Chromium.
-- **UI:** a throwaway placeholder. The bridge API is what gets merged with the partner's UI later.
+- **Demo:** live photos of the audience from the USB camera; drag-and-drop onto the viewfinder as the fallback. Browser: Chromium.
+- **UI:** follows the partner's slide mockup, minus the caption panel, KEEP buttons, export and mixing footer. Header chips for camera and audio (`/api/status`, every 1.5 s); a viewfinder with the live feed, which is also the drop target; CAPTURE / Space; three take cards (A capture, B score, C express) with static descriptions, a waveform and play/pause.
 
 ## Modes
 
@@ -117,8 +119,11 @@ Python stdlib `ThreadingHTTPServer` on **127.0.0.1:8000**. It serves `web/` and 
 
 ```
 POST /api/runs          raw image bytes → 202 {id} | 409 busy | 4xx {message}
+POST /api/camera/capture  (empty body) USB camera photo → as POST /api/runs | 502 board error | 503 offline | 504 timed out
+GET  /api/camera/stream   MJPEG live preview (multipart/x-mixed-replace; boundary=frame) | 503 offline
+GET  /api/status          {"camera": {"connected", "port", "error"}, "audio": {"ready"}}   (no-store; poll it)
 GET  /api/runs/{id}     run.json
-GET  /runs/{id}/{file}  image.jpg, capture.wav, score.wav, express.wav  ("canned" → demo/canned/)
+GET  /runs/{id}/{file}  image.jpg, capture.wav, score.wav, express.wav  ("canned" → demo/canned/, unused by the page)
 ```
 
 - **run.json:**
@@ -129,11 +134,10 @@ GET  /runs/{id}/{file}  image.jpg, capture.wav, score.wav, express.wav  ("canned
   ```
   `error` is set only when the whole run failed. Times are seconds from the start of the run.
   File names are relative to the run folder, so a copied folder works as-is.
-- **Page:** posts the image, polls run.json every ~250 ms, and fills each `<audio>` as its clip appears. Fixed layout (capture, score, express), **no autoplay**: the presenter presses play. A slot shows "rendering…" until its clip is ready. Per-mode errors show beside that player. Canned uses the same path with id `canned`.
+- **Page:** posts the capture or the dropped file, polls run.json every ~250 ms, and fills each take as its clip appears (status line, then the decoded waveform). **No autoplay**: the presenter presses play. Per-mode errors show on that take. A rejected request only shows its `message`; the takes on screen are cleared only once a new run is accepted (202). The live feed is read with `fetch()` and split by each part's `Content-Length` (an `<img src>` gives no signal when the stream ends or stalls); it is reopened on the next status poll after a disconnect or 4 s without a frame (not while a photo is being taken).
 - **Ids:** `secrets.token_hex(6)` or `canned`. Validated by regex before any path is built.
 - **Run folder:** `runs/<id>/`, gitignored.
-- **Canned example:** copy a good run's image.jpg, three WAVs and run.json into `demo/canned/`. Never copy the original, raw/ or exif.json.
 
 ## Open questions
-- Which canned photo?
+- Is the firmware's exposure reading (exp16/vts/frame_us) good on the real board? Where it is unusable (`frame_us` 0, a -1 register, exposure > 1.1 frames) the bridge writes the frame period or 1/30 s and ISO 100 (logged), so captures aren't rejected, but the EXIF is then only nominal.
 - Do the thresholds hold up on varied photos?

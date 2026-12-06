@@ -346,6 +346,11 @@ def worker_stats() -> dict | None:
     return _MANAGER.stats()
 
 
+def worker_ready() -> bool:
+    """True while the persistent worker is loaded (or always, if SA3_WORKER=0 chose the CLI)."""
+    return _MANAGER.ready.is_set() or not _MANAGER.enabled
+
+
 # ---------------------------------------------------------------- CLI path
 
 def _render_cli(prompt: str, seconds: float, seed: int, out: Path, timeout: float, steps: int | None) -> dict:

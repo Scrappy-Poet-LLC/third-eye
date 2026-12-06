@@ -28,6 +28,7 @@ from render import RenderError, render_clip, warmup
 
 RUN_ID = re.compile(r"^[0-9a-f]{12}$|^canned$")
 BUSY = threading.Lock()
+WARMED = threading.Event()  # set when the start-up warm-up has finished (see audio_ready)
 CLAUDE_BUDGET_S = 100  # per mode call: two 45 s attempts plus slack (the calls run concurrently)
 RENDER_TIMEOUT_S = 30
 
@@ -331,6 +332,7 @@ def start_warmup() -> threading.Thread:
             warm_sa3()
             th.join()
         finally:
+            WARMED.set()
             BUSY.release()
             log("ready")
 
@@ -351,4 +353,9 @@ def shutdown() -> None:
 
 def is_busy() -> bool:
     return BUSY.locked()
+
+
+def audio_ready() -> bool:
+    """For GET /api/status: the warm-up has finished and the sa3 worker is up (False with NO_WARMUP=1)."""
+    return WARMED.is_set() and render.worker_ready()
 

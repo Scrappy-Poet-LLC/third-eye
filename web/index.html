@@ -3,34 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>third-eye</title>
+  <title>Music Camera</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main>
-    <h1>third-eye</h1>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="wordmark">Music Camera</span>
+    </div>
+    <div class="chips">
+      <span class="chip" id="chip-camera" data-state="unknown"><i class="dot"></i>XIAO ESP32S3 · USB</span>
+      <span class="chip" id="chip-audio" data-state="unknown"><i class="dot"></i>Stable Audio 3 Medium · local</span>
+    </div>
+  </header>
 
-    <section id="controls">
-      <button id="canned" type="button" disabled>Play canned example</button>
-      <label id="drop" for="file">
-        Drop a photo here, or click to choose one
-        <input id="file" type="file" accept=".jpg,.jpeg,.heic,.heif,image/*">
-      </label>
-      <label id="duration">
-        Clip length <input id="seconds" type="range" min="2" max="60" step="1" value="7">
-        <output id="seconds-out">7 s</output>
-      </label>
+  <main class="layout">
+    <section class="photo-col" aria-label="Photo">
+      <div class="label-row">
+        <span class="label">01 · Photo</span>
+        <span class="label muted">Viewfinder</span>
+      </div>
+
+      <div id="viewfinder" class="viewfinder" data-view="connecting" role="button" tabindex="0"
+           aria-label="Camera viewfinder. Drop a photo here, or click to choose one.">
+        <img id="feed" class="vf-img" alt="" hidden>
+        <img id="shot" class="vf-img" alt="Captured photo" hidden>
+        <p id="vf-message" class="vf-message">Connecting to camera…</p>
+        <span class="corner tl" aria-hidden="true"></span>
+        <span class="corner tr" aria-hidden="true"></span>
+        <span class="corner bl" aria-hidden="true"></span>
+        <span class="corner br" aria-hidden="true"></span>
+        <span id="badge" class="badge" hidden><i class="dot"></i><span id="badge-text">Live</span></span>
+        <div class="drop-hint" aria-hidden="true">Drop to use this photo</div>
+      </div>
+      <input id="file" type="file" accept=".jpg,.jpeg,.heic,.heif,image/jpeg,image/heic,image/heif" hidden>
+
+      <button id="capture" class="capture" type="button">
+        <span>Capture</span><kbd>Space</kbd>
+      </button>
+      <p id="message" class="message" aria-live="polite"></p>
     </section>
 
-    <p id="stage" aria-live="polite"></p>
-    <p id="error" role="alert" hidden></p>
+    <section class="takes-col" aria-label="Three takes">
+      <div class="label-row">
+        <span class="label">02 · Three takes</span>
+        <span class="label muted">One photo, three translations</span>
+      </div>
 
-    <img id="photo" alt="Uploaded photo" hidden>
-
-    <section id="clips">
-      <div class="clip"><span>capture</span><audio id="audio-capture" controls preload="auto"></audio><small id="note-capture" class="clip-note"></small></div>
-      <div class="clip"><span>score</span><audio id="audio-score" controls preload="auto"></audio><small id="note-score" class="clip-note"></small></div>
-      <div class="clip"><span>express</span><audio id="audio-express" controls preload="auto"></audio><small id="note-express" class="clip-note"></small></div>
+      <ol class="takes">
+        <li class="take" data-mode="capture">
+          <span class="tile" aria-hidden="true">A</span>
+          <div class="take-text">
+            <h2>Capture</h2>
+            <p>Literal · what the scene would sound like, recorded on location</p>
+          </div>
+          <div class="wave">
+            <canvas class="wave-canvas" aria-hidden="true"></canvas>
+            <p class="take-status">Waiting for a photo</p>
+          </div>
+          <button class="play" type="button" disabled aria-label="Play Capture"></button>
+        </li>
+        <li class="take" data-mode="score">
+          <span class="tile" aria-hidden="true">B</span>
+          <div class="take-text">
+            <h2>Score</h2>
+            <p>Associative · music for the photo, scored like a film still</p>
+          </div>
+          <div class="wave">
+            <canvas class="wave-canvas" aria-hidden="true"></canvas>
+            <p class="take-status">Waiting for a photo</p>
+          </div>
+          <button class="play" type="button" disabled aria-label="Play Score"></button>
+        </li>
+        <li class="take" data-mode="express">
+          <span class="tile" aria-hidden="true">C</span>
+          <div class="take-text">
+            <h2>Express</h2>
+            <p>Abstract · the image itself as experimental sound design</p>
+          </div>
+          <div class="wave">
+            <canvas class="wave-canvas" aria-hidden="true"></canvas>
+            <p class="take-status">Waiting for a photo</p>
+          </div>
+          <button class="play" type="button" disabled aria-label="Play Express"></button>
+        </li>
+      </ol>
     </section>
   </main>
   <script src="/app.js"></script>
