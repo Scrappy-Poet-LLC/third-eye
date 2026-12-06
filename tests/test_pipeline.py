@@ -244,5 +244,57 @@ class Robustness(unittest.TestCase):
         self.assertEqual(set(run["prompts"]), set(MODES))
 
 
+class WarmupAndShutdown(unittest.TestCase):
+    def run_warmup(self, pool_on=True, sa3_fails=False):
+        events = []
+
+        def ev(name, delay=0.0, exc=None):
+            def f(*a, **k):
+                events.append((name, time.monotonic()))
+                time.sleep(delay)
+                if exc:
+                    raise exc
+                return {"via": "worker"} if name == "sa3" else ("OK", {})
+            return f
+
+        with mock.patch.object(pipeline.config, "CLAUDE_POOL", pool_on), \
+                mock.patch.object(pipeline.claude_step, "start_pool", side_effect=ev("pool")) as sp, \
+                mock.patch.object(pipeline, "warmup", side_effect=ev("sa3", 0.2, RuntimeError("no") if sa3_fails else None)), \
+                mock.patch.object(pipeline.claude_step, "call_claude", side_effect=ev("claude", 0.2)), \
+                mock.patch.object(pipeline, "log"):
+            self.assertFalse(pipeline.BUSY.locked())
+            t0 = time.monotonic()
+            th = pipeline.start_warmup()
+            self.assertTrue(pipeline.BUSY.locked())  # uploads get 409 until warm
+            th.join(5)
+            took = time.monotonic() - t0
+        self.assertFalse(pipeline.BUSY.locked())
+        return [n for n, _ in events], took, sp
+
+    def test_pool_first_then_sa3_and_claude_in_parallel(self):
+        names, took, sp = self.run_warmup()
+        self.assertEqual(names[0], "pool")
+        self.assertEqual(sorted(names[1:]), ["claude", "sa3"])
+        sp.assert_called_once_with(pipeline.config.CLAUDE_MODEL)
+        self.assertLess(took, 0.35)  # 0.2 s + 0.2 s run side by side
+
+    def test_pool_disabled(self):
+        names, _, sp = self.run_warmup(pool_on=False)
+        sp.assert_not_called()
+        self.assertEqual(sorted(names), ["claude", "sa3"])
+
+    def test_sa3_failure_still_releases(self):
+        names, _, _ = self.run_warmup(sa3_fails=True)
+        self.assertIn("claude", names)
+
+    def test_shutdown_stops_both_even_if_one_fails(self):
+        with mock.patch.object(pipeline.claude_step, "shutdown", side_effect=RuntimeError("x")) as cs_down, \
+                mock.patch.object(pipeline.render, "stop_worker") as stop, \
+                mock.patch.object(pipeline.traceback, "print_exc"):
+            pipeline.shutdown()
+        cs_down.assert_called_once()
+        stop.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

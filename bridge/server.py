@@ -1,6 +1,9 @@
 """third-eye bridge: stdlib HTTP server on 127.0.0.1.
 
-    python3 bridge/server.py          (env: PORT, CLIP_SECONDS, CLAUDE_MODEL, SA3_DIR, NO_WARMUP=1)
+    python3 bridge/server.py          (env: PORT, CLIP_SECONDS, CLAUDE_MODEL, CLAUDE_POOL=0, SA3_DIR,
+                                       SA3_WORKER=0, SA3_STEPS, NO_WARMUP=1)
+
+Ctrl-C or SIGTERM/SIGHUP stops the server and kills its helper processes (Claude spares, the sa3 worker).
 
 POST /api/runs            raw image bytes -> 202 {id} | 409 | 413 | 415 | 422 {message}
 GET  /api/runs/{id}       run.json
@@ -13,6 +16,7 @@ import urllib.parse
 import json
 import os
 import re
+import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -184,7 +188,13 @@ class Handler(BaseHTTPRequestHandler):
     do_DELETE = do_PATCH = do_PUT
 
 
+def _exit_on_signal(signum, frame) -> None:
+    raise KeyboardInterrupt  # unwinds serve_forever into main()'s cleanup
+
+
 def main() -> None:
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _exit_on_signal)
     config.RUNS_DIR.mkdir(parents=True, exist_ok=True)
     httpd = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
     httpd.daemon_threads = True
@@ -198,6 +208,8 @@ def main() -> None:
         pass
     finally:
         httpd.server_close()
+        pipeline.shutdown()  # Claude spares + calls in flight, sa3 worker + CLI renders in flight
+        pipeline.log("stopped")
 
 
 if __name__ == "__main__":

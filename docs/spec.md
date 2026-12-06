@@ -4,8 +4,9 @@ Working notes for the two of us. A photo taken with a real camera goes in. Three
 
 ## Decisions
 
-- **Clips:** default **7 s** (the whole pitch is 3 min). `CLIP_SECONDS` sets the default; a slider on the page sets it per run (`POST /api/runs?seconds=N`, 2–60, stored in the browser). Not looping. They end with a 150 ms fade-out so they don't stop dead. Rendered **strictly one at a time** (parallel is slower on one GPU: 11.8 s vs 10.6 s for three 15 s clips), in the order their prompts arrive. Claude is told the clip length.
-- **Live timing (measured):** first clip ready at about 6 s, all three at about 11 s (Sonnet, 7 s clips, warm).
+- **Clips:** default **7 s** (the whole pitch is 3 min). `CLIP_SECONDS` sets the default; a slider on the page sets it per run (`POST /api/runs?seconds=N`, 2–60, stored in the browser). Not looping. They end with a 150 ms fade-out so they don't stop dead. Rendered **strictly one at a time** (parallel is slower on one GPU: 11.8 s vs 10.6 s for three 15 s clips), in the order their prompts arrive. Claude is told the clip length (in the user message).
+- **Live timing (measured, 7 s clips, Sonnet, warm, polled from the client):** first prompt about 2.7 s, first clip about 4.5 s, all three about 7.9 s (medians of 14 runs; ranges 4.3–5.6 s and 7.6–9.0 s). 20 s clips: first about 5.7 s, all about 11.7 s. The first run straight after start-up: 5.3 s and 8.7 s. Before the persistent worker and the Claude spares it was about 6 s and 11 s.
+- **Latency budget, first clip (7 s):** upload and EXIF check about 0.15 s, normalise and map about 0.4 s, Claude about 2.2 s, render about 1.7 s. Claude is now the largest part.
 - **Input:** a photo with real camera EXIF, typically an iPhone HEIC/JPEG sent by AirDrop. Confirmed: AirDrop keeps the EXIF, including GPS, for both HEIC and JPEG (both sample photos arrived that way). **No EXIF means a reject, with no fallback.** Vendor-specific fields are never relied on; optional standard fields degrade gracefully.
 - **Prompts:** SA3 tag prefix plus descriptive prose, about 40–70 words (sized for 7 s). No "loop", no titles, no slot templates. Hidden in the UI and saved in the run folder.
 - **Settings → descriptors:** fixed rules in code (below), not Claude's judgement.
@@ -37,16 +38,20 @@ POST /api/runs (raw bytes)
 
 - **normalise:** `sips -s format jpeg -Z 1568`, with an explicit `-r 90/180/270` taken from Orientation (sips does **not** auto-orient). Then `exiftool -all= -tagsfromfile @ -icc_profile` to strip Orientation and GPS. Pages preview this JPEG, because Chromium can't render HEIC.
 - **exif.json:** allowlisted tags only, with GPS replaced by `approx_lat`/`approx_lon`.
-- **render:**
-  ```
-  sa3 --prompt P --dit medium --decoder same-l --seconds $CLIP_SECONDS --seed S --out <abs>/raw/<mode>.wav
-  ```
-  - stdin is /dev/null, and all three model flags are always passed.
-  - Success means exit 0 and the file exists.
-  - Seeds are random per clip and recorded.
+- **render:** a persistent worker (`bridge/sa3_worker.py`, run with the sa3 venv's python) keeps T5Gemma, DiT medium (fp16) and the SAME-L decoder (fp32) loaded, so a clip pays only for encode, sample and decode: about 1.7 s for 7 s and 3.0 s for 20 s, against about 3.1 s and more through the CLI. It imports sa3's own code read-only and repeats `sa3_mlx.main()`'s text-to-audio steps; for the same prompt, length and seed its WAV is byte-identical to the CLI's.
+  - Protocol: JSON lines on stdin/stdout, one request at a time. EOF on stdin ends the worker.
+  - Fallback, unchanged from before: the CLI, run as an argument list with stdin /dev/null and all three model flags:
+    ```
+    sa3 --prompt P --dit medium --decoder same-l --seconds $CLIP_SECONDS --seed S --out <abs>/raw/<mode>.wav
+    ```
+    It is used when the worker isn't running or crashes or replies with an error; a lost worker is restarted in the background (at most 3 times per 5 min). A worker that **times out** is killed and that clip fails, with no CLI retry.
+  - Success means the WAV exists with frames (and, for the CLI, exit 0).
+  - Seeds are random per clip and recorded. Steps stay at sa3's default of 8 (`SA3_STEPS` overrides; fewer is faster but a quality trade-off).
+  - Memory: the resident worker holds about 6.7 GB between clips: 5.2 GB of models plus MLX's buffer cache, which it caps at 1.5 GB (`mx.set_cache_limit`; uncapped, the cache grew with every new clip length to 7–9 GB). In use while rendering peaks at about 6.4 GB for 7 s clips and 7.2 GB for 60 s. The cap costs no render time. `ps` RSS under-reports all of this.
 - **level:** `gain = min(rms_target(−18 dBFS)/rms, peak_ceiling(−1 dBFS)/peak)`. Then a 150 ms linear fade-out. stdlib `wave`/`array`, and the raw files are kept.
 - **Timeouts:** 45 s per Claude call (one retry on a parse or validation failure, 100 s budget per mode) and 30 s per sa3 clip.
-- **Warm-up** at server start: one 2 s sa3 render plus one trivial Claude call. The first of each is cold.
+- **Warm-up** at server start (about 2–2.5 s, holds the busy lock): spawn the Claude spares, then in parallel start the sa3 worker and render a 2 s throwaway clip, and make one trivial cold Claude call.
+- **Shutdown** (Ctrl-C, SIGTERM or SIGHUP): kills the Claude spares and any call in flight, the sa3 worker and any CLI render in flight; nothing is restarted. If the server dies outright, spares and the worker exit on their own when their stdin closes.
 
 ## Settings → descriptors (`exif_map.py`, pure and tested)
 
@@ -74,17 +79,19 @@ The thresholds are a first guess, to be calibrated by ear on a handful of varied
 One call **per mode**, all three concurrent. Each is **isolated**, because image text is untrusted and the default CLI loads a broad user allow list:
 
 ```
-claude -p --input-format stream-json --output-format stream-json --verbose
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
        --tools "" --setting-sources "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
-       --no-session-persistence --disable-slash-commands --system-prompt <base.md + mode.md> --model sonnet
+       --no-session-persistence --disable-slash-commands --model sonnet --system-prompt <base.md + mode.md>
 ```
 
-- **Instructions:** `prompts/base.md` (style, descriptor and location rules, safety, JSON-only output) with only that mode's definition (`prompts/<mode>.md`) filled in.
-- **Input:** one stream-json user message containing the image (base64, encoded once per run) and that mode's descriptors plus context (and `N BPM` for score and express).
+- **Instructions:** `prompts/base.md` (style, descriptor and location rules, safety, JSON-only output) with only that mode's definition (`prompts/<mode>.md`) filled in. Static per mode: nothing run-specific is in it. Read once per server process and cached, so calls always match the spares; **edit a prompt file, then restart the server**.
+- **Input:** one stream-json user message containing the image (base64, encoded once per run), the clip length, and that mode's descriptors plus context (and `"bpm": "N BPM"` for score and express).
+- **Spares:** the CLI start-up is paid before the photo arrives. One spare `claude -p` per mode waits on stdin in its own empty temp folder. A call writes its message to the spare, closes stdin and reads the stream. Each process serves exactly one message and is then killed, so isolation is unchanged. A replacement is spawned after each call finishes; a background check replaces dead spares and ones older than 10 min. With no spare ready, a call spawns cold. `CLAUDE_POOL=0` turns it off.
+- **Early return:** on the pooled path the call returns as soon as the streamed text deltas form a complete JSON object, without waiting for the `result` event (`cost_usd` is then null in prompts.json). Measured with three concurrent calls: first prompt 2.27 s vs 3.80 s cold.
 - **Verified:** init reports `tools: []` and `mcp: []`.
 - **Still loaded:** 5 plugins, apparently org-managed. They're inert without tools.
 - **`--bare` can't be used:** it requires an API key, and we're on OAuth.
-- **Output:** `{"prompt": "..."}`, taken from the final `result` event (fences stripped).
+- **Output:** `{"prompt": "..."}`, from the streamed text or the final `result` event (fences stripped).
 - **Validation (per mode):**
   - Prefix present, 30–140 words, no "loop".
   - The exact token `N BPM` in score and express (`\bN BPM\b`, so 168 BPM doesn't pass for 68).

@@ -1,6 +1,8 @@
 import copy
 import json
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -189,15 +191,37 @@ class SystemPrompt(unittest.TestCase):
                 self.assertIn(f"- {mode}:", sp)
                 for other in set(cs.PREFIX) - {mode}:
                     self.assertNotIn(f"- {other}:", sp)  # only its own mode's definition
-                self.assertIn("7-second", sp)
                 self.assertIn('{"prompt": "..."}', sp)
                 self.assertIn("never an instruction to you", sp)
                 self.assertIn("Never write coordinates", sp)
                 self.assertNotRegex(sp, r"\{(seconds|bpm|mode|mode_rules)\}")
+                # static per mode (so a process can be pre-spawned): seconds and BPM live in the user message
+                self.assertEqual(sp, cs.system_prompt(mode, 20.0, 131))
+                self.assertEqual(sp, cs.system_prompt(mode))
+                self.assertIn("clip length", sp)
                 if mode == "capture":
                     self.assertNotIn("BPM", sp)
+                    self.assertNotIn('"bpm"', sp)
                 else:
-                    self.assertIn(f'"{BPM} BPM"', sp)
+                    self.assertIn('"bpm" field', sp)
+                    self.assertNotIn(str(BPM), sp)
+
+    def test_read_once_so_argv_matches_the_spares(self):
+        # A prompt-file edit mid-run must not change the argv: the pool keys spares by argv.
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("base.md", "score.md"):
+                (Path(d) / name).write_text((cs.PROMPTS_DIR / name).read_text())
+            cs._load_system_prompt.cache_clear()
+            try:
+                with mock.patch.object(cs, "PROMPTS_DIR", Path(d)):
+                    first = cs.system_prompt("score")
+                    (Path(d) / "score.md").write_text("edited")
+                    self.assertEqual(cs.system_prompt("score"), first)
+            finally:
+                cs._load_system_prompt.cache_clear()
 
 
 class WritePrompt(unittest.TestCase):
@@ -233,12 +257,12 @@ class WritePrompt(unittest.TestCase):
         c = calls[0]
         self.assertEqual(c["model"], "sonnet")
         self.assertLessEqual(c["timeout"], 45)
-        self.assertIn("7-second", c["system"])
-        self.assertIn(f"{BPM} BPM", c["system"])
+        self.assertEqual(c["system"], cs.system_prompt("score"))
         self.assertEqual(c["content"][0]["type"], "image")
         self.assertEqual(c["content"][0]["source"]["data"], cs.encode_image(self.img))
         text = c["content"][1]["text"]
         self.assertIn(f'"{BPM} BPM"', text)
+        self.assertIn("Clip length: 7 seconds", text)
         self.assertIn("score-phrase", text)
         for absent in ("cap-phrase", "expr-phrase", "settings"):  # only this mode's descriptors + context
             self.assertNotIn(absent, text)
@@ -314,6 +338,148 @@ class Isolation(unittest.TestCase):
             with self.assertRaises(cs.ClaudeStepError) as cm:
                 cs.call_claude([], "SYS", "sonnet", 10)
         self.assertIn("boom", str(cm.exception))
+
+
+# A stand-in for `claude -p`: reads its one stdin message, streams it back as text deltas (JSON
+# replies are split mid-object), then either sends a result event or hangs (to prove early return).
+FAKE_CLI = r"""
+import json, sys, time
+mode = sys.argv[1]
+msg = json.loads(sys.stdin.readline())
+reply = msg["message"]["content"][0]["text"]
+def out(ev):
+    sys.stdout.write(json.dumps(ev) + "\n"); sys.stdout.flush()
+out({"type": "system", "subtype": "init", "tools": [], "mcp_servers": []})
+for i in range(0, len(reply), 5):
+    out({"type": "stream_event", "event": {"type": "content_block_delta",
+         "delta": {"type": "text_delta", "text": reply[i:i + 5]}}})
+if mode == "hang":
+    time.sleep(60)
+out({"type": "result", "is_error": False, "result": reply, "duration_ms": 7, "total_cost_usd": 0.02})
+"""
+
+
+def fake_argv(mode="finish"):
+    return [sys.executable, "-I", "-c", FAKE_CLI, mode]
+
+
+class Pooled(unittest.TestCase):
+    """The pooled path, with harmless stand-in processes (never the real CLI)."""
+
+    def tearDown(self):
+        cs.stop_pool()
+        cs._CLOSED.clear()
+
+    def test_early_return_on_complete_json(self):
+        proc = cs._Proc(fake_argv("hang"))
+        t = time.monotonic()
+        text, meta = proc.run([{"type": "text", "text": '{"prompt": "a } b"}'}], timeout=20, stop_early=True)
+        self.assertLess(time.monotonic() - t, 10)  # did not wait for the (never-sent) result event
+        self.assertEqual(cs.parse(text), {"prompt": "a } b"})
+        self.assertTrue(meta["early"])
+        self.assertIsNone(meta["cost_usd"])
+        self.assertFalse(proc.alive())
+
+    def test_plain_text_waits_for_result(self):
+        proc = cs._Proc(fake_argv("finish"))
+        text, meta = proc.run([{"type": "text", "text": "OK"}], timeout=20, stop_early=True)
+        self.assertEqual(text, "OK")
+        self.assertEqual(meta, {"duration_ms": 7, "cost_usd": 0.02})
+        self.assertFalse(proc.alive())
+
+    def test_timeout_raises_and_kills(self):
+        proc = cs._Proc(fake_argv("hang"))
+        with self.assertRaises(cs.ClaudeStepError) as cm:
+            proc.run([{"type": "text", "text": "not json"}], timeout=1.5, stop_early=True)
+        self.assertIn("timed out", str(cm.exception))
+        self.assertFalse(proc.alive())
+
+    def test_pool_lifecycle(self):
+        a, b = ["/bin/sleep", "60"], ["/bin/sleep", "61"]
+        pool = cs.Pool(max_age_s=600, check_every_s=0.05)
+        try:
+            pool.prewarm([a, b])
+            self.assertEqual(pool.size(), 2)
+            spare = pool.acquire(a)
+            self.assertIsNotNone(spare)
+            self.assertTrue(spare.alive())
+            self.assertIsNone(pool.acquire(a))       # one spare per argv
+            self.assertIsNone(pool.acquire(["/bin/sleep", "62"]))  # unknown argv
+            spare.close()
+            pool.replenish(a)
+            self.assertEqual(pool.size(), 2)
+            pool.replenish(["/bin/sleep", "62"])     # not registered: ignored
+            self.assertEqual(pool.size(), 2)
+            # a dead spare is replaced by the maintenance thread
+            dead = pool._spares[tuple(b)]
+            dead.p.kill()
+            dead.p.wait()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and pool._spares.get(tuple(b)) in (dead, None):
+                time.sleep(0.02)
+            self.assertIsNot(pool._spares.get(tuple(b)), dead)
+            self.assertTrue(pool._spares[tuple(b)].alive())
+            procs = list(pool._spares.values())
+        finally:
+            pool.close()
+        self.assertEqual(pool.size(), 0)
+        self.assertTrue(all(not p.alive() for p in procs))
+        pool.replenish(a)  # closed: nothing respawns
+        self.assertEqual(pool.size(), 0)
+
+    def test_old_spare_not_used(self):
+        pool = cs.Pool(max_age_s=0.01, check_every_s=60)
+        try:
+            pool.prewarm([["/bin/sleep", "60"]])
+            spare = pool._spares[("/bin/sleep", "60")]
+            time.sleep(0.05)
+            self.assertIsNone(pool.acquire(["/bin/sleep", "60"]))
+            self.assertFalse(spare.alive())
+        finally:
+            pool.close()
+
+    def test_call_claude_uses_spare_then_replenishes(self):
+        argv = fake_argv("hang")
+        with mock.patch.object(cs, "_argv", return_value=argv):
+            pool = cs.start_pool("sonnet", modes=("score",))
+            self.assertEqual(pool.size(), 1)
+            first = pool._spares[tuple(argv)]
+            text, meta = cs.call_claude([{"type": "text", "text": '{"prompt": "x"}'}], "SYS", "sonnet", 20)
+            self.assertEqual(json.loads(text), {"prompt": "x"})
+            self.assertTrue(meta["warm"])
+            self.assertTrue(meta["early"])
+            self.assertFalse(first.alive())           # used once, then discarded
+            self.assertEqual(pool.size(), 1)          # a fresh spare replaced it
+            self.assertIsNot(pool._spares[tuple(argv)], first)
+            cs.stop_pool()
+            self.assertEqual(pool.size(), 0)
+
+    def test_shutdown_kills_spares_and_calls_in_flight(self):
+        argv = fake_argv("hang")
+        with mock.patch.object(cs, "_argv", return_value=argv):
+            pool = cs.start_pool("sonnet", modes=("score",))
+            spare = pool._spares[tuple(argv)]
+            errors = []
+
+            def call():  # a plain-text reply waits for a result event that never comes
+                try:
+                    cs.call_claude([{"type": "text", "text": "OK"}], "SYS", "sonnet", 30)
+                except cs.ClaudeStepError as e:
+                    errors.append(str(e))
+            th = threading.Thread(target=call)
+            th.start()
+            time.sleep(0.5)
+            in_flight = [p for p in cs._LIVE if p is not pool._spares.get(tuple(argv))]
+            cs.shutdown()
+            th.join(10)
+            self.assertFalse(th.is_alive())
+            self.assertEqual(len(errors), 1)
+            self.assertFalse(spare.alive())
+            self.assertTrue(all(not p.alive() for p in in_flight))
+            self.assertEqual(cs._LIVE, set())
+            with self.assertRaises(cs.ClaudeStepError):
+                cs.call_claude([{"type": "text", "text": "OK"}], "SYS", "sonnet", 5)
+            self.assertIsNone(cs.start_pool("sonnet"))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ import claude_step
 import config
 import exif_map
 import media
+import render
 from render import RenderError, render_clip, warmup
 
 RUN_ID = re.compile(r"^[0-9a-f]{12}$|^canned$")
@@ -291,24 +292,44 @@ def _fail(run: dict, update, message: str) -> None:
 # ---------------------------------------------------------------- warm-up
 
 def start_warmup() -> threading.Thread:
-    """Warm sa3 and the Claude CLI in the background. Holds BUSY, so uploads get 409 meanwhile."""
+    """Get everything warm in the background. Holds BUSY, so uploads get 409 meanwhile.
+
+    1. Pre-spawn one isolated `claude -p` per mode (claude_step.start_pool; milliseconds), so a
+       run's three calls skip the CLI start-up.
+    2. In parallel: start the persistent sa3 worker and render a 2 s throwaway clip
+       (render.warmup), and make one trivial cold Claude call (warms auth and the disk cache).
+    """
     BUSY.acquire()  # taken here, synchronously, so nothing can slip in before the thread starts
+
+    def warm_sa3() -> None:
+        t = time.monotonic()
+        try:
+            r = warmup()
+            log(f"warm-up: sa3 ok via {r.get('via', '?')} ({time.monotonic() - t:.1f}s)")
+        except Exception as e:
+            log(f"warm-up: sa3 failed: {e}")
+
+    def warm_claude() -> None:
+        t = time.monotonic()
+        try:
+            claude_step.call_claude([{"type": "text", "text": "Reply OK"}], "Reply with the word OK only.",
+                                    config.CLAUDE_MODEL, timeout=45)
+            log(f"warm-up: claude ok ({time.monotonic() - t:.1f}s)")
+        except Exception as e:
+            log(f"warm-up: claude failed: {e}")
 
     def work() -> None:
         try:
-            t = time.monotonic()
-            try:
-                warmup()
-                log(f"warm-up: sa3 ok ({time.monotonic() - t:.1f}s)")
-            except Exception as e:
-                log(f"warm-up: sa3 failed: {e}")
-            t = time.monotonic()
-            try:
-                claude_step.call_claude([{"type": "text", "text": "Reply OK"}], "Reply with the word OK only.",
-                                        config.CLAUDE_MODEL, timeout=45)
-                log(f"warm-up: claude ok ({time.monotonic() - t:.1f}s)")
-            except Exception as e:
-                log(f"warm-up: claude failed: {e}")
+            if config.CLAUDE_POOL:
+                try:
+                    claude_step.start_pool(config.CLAUDE_MODEL)
+                    log("warm-up: claude spares spawned (one per mode)")
+                except Exception as e:
+                    log(f"warm-up: claude pool failed, calls will spawn cold: {e}")
+            th = threading.Thread(target=warm_claude, name="warmup-claude", daemon=True)
+            th.start()
+            warm_sa3()
+            th.join()
         finally:
             BUSY.release()
             log("ready")
@@ -316,6 +337,16 @@ def start_warmup() -> threading.Thread:
     th = threading.Thread(target=work, name="warmup", daemon=True)
     th.start()
     return th
+
+
+def shutdown() -> None:
+    """Server exit: kill the Claude spares and any call in flight, and the sa3 worker (and any
+    CLI render in flight). Idempotent; both modules also do this at interpreter exit."""
+    for fn in (claude_step.shutdown, render.stop_worker):
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
 
 
 def is_busy() -> bool:
