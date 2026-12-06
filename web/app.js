@@ -16,6 +16,7 @@ const badge = $('badge');
 const badgeText = $('badge-text');
 const fileInput = $('file');
 const captureBtn = $('capture');
+const captureLabel = $('capture-label');
 const messageEl = $('message');
 const chipCamera = $('chip-camera');
 const chipAudio = $('chip-audio');
@@ -29,8 +30,7 @@ let run = null;           // {id, token, done, source} for the run on screen
 let sending = null;       // 'capture' | 'upload' while a POST is in flight
 let feedLive = false;     // the live stream is open and has shown a frame
 let shotLoaded = false;
-let heldShot = false;      // keep the last run's photo up after it finishes, until something replaces it
-let wasConnected = false;  // camera state at the previous status poll, to spot it coming online
+let heldShot = false;     // keep the last run's photo up after it finishes, until someone asks for the camera again
 let cameraMsg = null;     // a "camera is offline/failed" message on screen, cleared when the camera is back
 
 const cameraConnected = () => !!(status && status.camera && status.camera.connected);
@@ -76,9 +76,6 @@ async function pollStatus() {
     status = null;
   }
   statusKnown = true;
-  const connected = cameraConnected();
-  if (connected && !wasConnected) heldShot = false; // camera came online: live feed replaces a held photo
-  wasConnected = connected;
   if (cameraConnected() && cameraMsg && messageEl.textContent === cameraMsg) showMessage('');
   renderChips();
   syncFeed();
@@ -233,6 +230,8 @@ function renderViewfinder() {
 
   const blocked = !!sending || runActive();
   captureBtn.setAttribute('aria-disabled', String(blocked || !cameraConnected()));
+  const btnText = heldShot && cameraConnected() ? 'Live view' : 'Capture';
+  if (captureLabel.textContent !== btnText) captureLabel.textContent = btnText;
 }
 
 shot.addEventListener('load', () => { shotLoaded = true; renderViewfinder(); });
@@ -453,9 +452,9 @@ function startRun(id, source) {
 function finishRun(token) {
   if (!run || run.token !== token) return;
   run.done = true;
-  // A dropped photo (or a capture whose camera has since gone offline) stays on screen until
-  // another photo arrives or the camera comes online; a camera capture otherwise returns to live.
-  heldShot = shotLoaded && (run.source === 'upload' || !cameraConnected());
+  // The photo stays on screen while its takes are played, until someone asks for the camera again
+  // (the first Capture press brings back the live view) or drops another photo.
+  heldShot = shotLoaded;
   if (messageEl.textContent === BUSY_MSG) showMessage('');
   renderViewfinder();
 }
@@ -528,6 +527,12 @@ function capture() {
   if (!cameraConnected()) {
     showError(status ? OFFLINE_MSG : 'The bridge is not answering.');
     cameraMsg = OFFLINE_MSG;
+    return;
+  }
+  if (heldShot) { // first press after a run: back to the live view to frame the next shot
+    heldShot = false;
+    showMessage('');
+    renderViewfinder();
     return;
   }
   submit('capture', '/api/camera/capture', null);

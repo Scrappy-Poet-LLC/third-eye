@@ -14,7 +14,7 @@ Working notes for the two of us. A photo taken with a real camera goes in. Three
 - **Settings → descriptors:** fixed rules in code (below), not Claude's judgement.
 - **GPS:** sent to Claude as a coarse location (1 dp, about 10 km) for regional flavour. Never logged or served at full precision.
 - **Demo:** live photos of the audience from the USB camera; drag-and-drop onto the viewfinder as the fallback. Browser: Chromium.
-- **UI:** follows the partner's slide mockup, minus the caption panel, KEEP buttons, export and mixing footer. Header chips for camera and audio (`/api/status`, every 1.5 s); a viewfinder with the live feed, which is also the drop target; CAPTURE / Space; three take cards (A capture, B score, C express) with static descriptions, a waveform and play/pause.
+- **UI:** follows the partner's slide mockup, minus the caption panel, KEEP buttons, export and mixing footer. Header chips for camera and audio (`/api/status`, every 1.5 s); a portrait 9:16 viewfinder, as tall as the screen allows, with the live feed, which is also the drop target. A run's photo stays up after it finishes (so it's visible while its takes play) until another photo is dropped or someone presses CAPTURE, whose first press brings back the live view and second press takes the shot; CAPTURE / Space; three take cards (A capture, B score, C express) with static descriptions, a waveform and play/pause.
 
 ## Modes
 

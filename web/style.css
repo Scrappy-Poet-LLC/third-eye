@@ -85,7 +85,7 @@ body {
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr); /* photo column is as wide as the viewfinder */
   gap: 32px;
   max-width: 1376px;
   margin: 0 auto;
@@ -109,9 +109,16 @@ body {
 
 /* -------------------------------------------------------------- viewfinder */
 
+/* Portrait 9:16 (the iPhone sample photos), as tall as the screen allows: the viewport minus the
+   header, labels, capture button and paddings (--vf-chrome). The camera's 4:3 frames letterbox inside. */
+.photo-col {
+  --vf-chrome: 270px;
+  --vf-h: max(440px, calc(100vh - var(--vf-chrome)));
+  width: calc(var(--vf-h) * 9 / 16); /* fixed, so long messages wrap instead of widening the column */
+}
 .viewfinder {
   position: relative;
-  aspect-ratio: 4 / 3;
+  height: var(--vf-h);
   border-radius: 6px;
   background: var(--vf);
   overflow: hidden;
@@ -336,7 +343,8 @@ body {
 /* ------------------------------------------------------- narrower screens */
 
 @media (max-width: 1180px) {
-  .layout { grid-template-columns: minmax(320px, 360px) minmax(0, 1fr); gap: 24px; padding: 24px; }
+  .layout { gap: 24px; padding: 24px; }
+  .photo-col { --vf-chrome: 250px; }
   .top { padding: 12px 24px; } /* .layout is narrower than its max-width here */
   .take { grid-template-columns: 44px minmax(140px, 190px) minmax(100px, 1fr) 46px; gap: 16px; padding: 16px; }
   .tile { width: 44px; height: 44px; font-size: 23px; }
