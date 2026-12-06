@@ -143,3 +143,17 @@ simulated board; under a python without pyserial they are skipped).
 | `SA3_WORKER` | `1` | Set to `0` to render every clip with the `sa3` CLI instead of the persistent worker |
 | `SA3_STEPS` | unset (8) | Sampling steps. Fewer is faster (6 ≈ 1.3 s, 4 ≈ 0.95 s per 7 s clip) but is a quality trade-off |
 | `NO_WARMUP` | unset | Set to `1` to skip the warm-up (for testing) |
+
+## License
+
+third-eye's own code is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0): anyone who uses or modifies it, including running it as a network service, must
+publish their source under the same licence. Two parts carry their own terms:
+
+- `bridge/camera_kit/` is the camera kit's `capture.py`, copied unchanged and included with its
+  author's permission. It is not covered by this repository's licence.
+- `web/fonts/` holds iA Writer Quattro, under the SIL Open Font License 1.1
+  (`web/fonts/iAWriterQuattro-LICENSE.md`).
+
+Stable Audio 3 and its weights are not part of this repository; they're used under Stability AI's
+own licence.
