@@ -148,7 +148,9 @@ simulated board; under a python without pyserial they are skipped).
 
 third-eye's own code is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (AGPL-3.0): anyone who uses or modifies it, including running it as a network service, must
-publish their source under the same licence. Two parts carry their own terms:
+publish their source under the same licence. This licence applies to all versions of this
+repository's own code, including commits made before the `LICENSE` file was added. Two parts carry
+their own terms:
 
 - `bridge/camera_kit/` is the camera kit's `capture.py`, copied unchanged and included with its
   author's permission. It is not covered by this repository's licence.
