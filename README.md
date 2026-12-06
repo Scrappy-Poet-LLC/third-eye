@@ -54,7 +54,7 @@ The header chips show the camera (green connected, pulsing while connecting, red
 for the reason) and the audio engine (pulsing while it warms up, green when ready). Press **Space**
 or **CAPTURE** to take a photo. Without the camera, drop a photo onto the viewfinder or click it to
 choose one. The take cards appear once a photo is in, and the prompt of the playing take shows under them. The photo stays up while its takes play; the next **Space** brings back the live
-view (the button reads **LIVE VIEW**) and the one after takes the shot. Clips are 30 s (`CLIP_SECONDS`).
+view (the button reads **LIVE VIEW**) and the one after takes the shot. **Esc** in the live view goes back to the last photo, its takes and prompt. Clips are 30 s (`CLIP_SECONDS`).
 
 `python3 bridge/server.py` also works, but without pyserial the camera stays offline (the page says
 why) and only dropped photos work.

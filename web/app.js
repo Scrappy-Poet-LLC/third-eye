@@ -613,6 +613,17 @@ function capture() {
   submit('capture', '/api/camera/capture', null);
 }
 
+// Escape from the live view goes back to the photo, takes and prompt that "Live view" hid. They were only
+// hidden, never cleared, so this works until a new capture or drop starts a run. Playback stays paused.
+function backToShot() {
+  if (sending || runActive() || heldShot || !run || !run.done || !shotLoaded) return false;
+  heldShot = true;
+  showMessage('');
+  renderViewfinder();
+  renderPrompt();
+  return true;
+}
+
 function upload(file) {
   if (!file) return;
   submit('upload', '/api/runs', file);
@@ -633,6 +644,10 @@ document.addEventListener('keydown', (e) => {
   spaceHeld = true;
   captureBtn.classList.add('pressed');
   capture();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.repeat || isFormField(e.target)) return;
+  if (backToShot()) e.preventDefault();
 });
 document.addEventListener('keyup', (e) => {
   if (e.code !== 'Space') return;
