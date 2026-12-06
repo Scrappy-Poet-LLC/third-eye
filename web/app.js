@@ -8,6 +8,7 @@ const BUSY_MSG = 'Busy — wait for the current photo to finish';
 const OFFLINE_MSG = 'Camera offline — drop a photo on the viewfinder instead.';
 
 const $ = (id) => document.getElementById(id);
+const layout = $('layout');
 const viewfinder = $('viewfinder');
 const feed = $('feed');
 const shot = $('shot');
@@ -20,6 +21,9 @@ const captureLabel = $('capture-label');
 const messageEl = $('message');
 const chipCamera = $('chip-camera');
 const chipAudio = $('chip-audio');
+const promptPanel = $('prompt-panel');
+const promptTake = $('prompt-take');
+const promptText = $('prompt-text');
 
 // ------------------------------------------------------------------- state
 
@@ -31,6 +35,7 @@ let sending = null;       // 'capture' | 'upload' while a POST is in flight
 let feedLive = false;     // the live stream is open and has shown a frame
 let shotLoaded = false;
 let heldShot = false;     // keep the last run's photo up after it finishes, until someone asks for the camera again
+let promptMode = null;    // take whose prompt is on show: the one playing, or last played
 let cameraMsg = null;     // a "camera is offline/failed" message on screen, cleared when the camera is back
 
 const cameraConnected = () => !!(status && status.camera && status.camera.connected);
@@ -232,6 +237,20 @@ function renderViewfinder() {
   captureBtn.setAttribute('aria-disabled', String(blocked || !cameraConnected()));
   const btnText = heldShot && cameraConnected() ? 'Live view' : 'Capture';
   if (captureLabel.textContent !== btnText) captureLabel.textContent = btnText;
+
+  // The viewfinder takes the shape of what it shows; with nothing to show it keeps its last shape.
+  const img = showShot ? shot : (!feed.hidden ? feed : null);
+  if (img && img.naturalWidth && img.naturalHeight) {
+    const ar = (img.naturalWidth / img.naturalHeight).toFixed(4);
+    if (layout.style.getPropertyValue('--ar') !== ar) layout.style.setProperty('--ar', ar);
+  }
+  // The takes only appear once a photo is in: until then the viewfinder has the stage to itself.
+  const stage = runActive() || heldShot ? 'takes' : 'idle';
+  if (layout.dataset.stage !== stage) {
+    layout.dataset.stage = stage;
+    if (stage === 'idle') for (const t of Object.values(takes)) t.audio.pause();
+    else fitPrompt();
+  }
 }
 
 shot.addEventListener('load', () => { shotLoaded = true; renderViewfinder(); });
@@ -288,6 +307,7 @@ function takeState(r, mode) {
 }
 
 function renderRun(id, r, token) {
+  if (r.prompts && run && run.token === token) { run.prompts = r.prompts; renderPrompt(); }
   if (r.image && !shot.getAttribute('src')) shot.src = `/runs/${id}/${r.image}`;
   for (const mode of MODES) {
     const t = takes[mode];
@@ -422,8 +442,19 @@ for (const t of Object.values(takes)) {
       t.audio.pause();
     }
   });
-  t.audio.addEventListener('play', () => { t.btn.classList.add('playing'); t.btn.setAttribute('aria-label', `Pause ${t.mode}`); animate(t); });
-  t.audio.addEventListener('pause', () => { t.btn.classList.remove('playing'); t.btn.setAttribute('aria-label', `Play ${t.mode}`); drawWave(t); });
+  t.audio.addEventListener('play', () => {
+    t.btn.classList.add('playing');
+    t.btn.setAttribute('aria-label', `Pause ${t.mode}`);
+    promptMode = t.mode;
+    renderPrompt();
+    animate(t);
+  });
+  t.audio.addEventListener('pause', () => {
+    t.btn.classList.remove('playing');
+    t.btn.setAttribute('aria-label', `Play ${t.mode}`);
+    renderPrompt();
+    drawWave(t);
+  });
   t.audio.addEventListener('ended', () => { t.audio.currentTime = 0; drawWave(t); });
   t.audio.addEventListener('seeked', () => drawWave(t));
   t.canvas.addEventListener('click', (e) => { // click the waveform to seek
@@ -435,6 +466,48 @@ for (const t of Object.values(takes)) {
   new ResizeObserver(() => drawWave(t)).observe(t.canvas);
 }
 
+// ------------------------------------------------------------------ prompt
+
+const TAKE_NAMES = { capture: 'A · Capture', score: 'B · Score', express: 'C · Express' };
+
+function renderPrompt() {
+  const text = promptMode && run && run.prompts ? run.prompts[promptMode] : '';
+  promptPanel.hidden = !text;
+  if (!text) return;
+  const playing = !takes[promptMode].audio.paused;
+  const label = `${TAKE_NAMES[promptMode]} · ${playing ? 'Playing' : 'Paused'}`;
+  if (promptTake.textContent !== label) promptTake.textContent = label;
+  if (promptText.textContent !== text) promptText.textContent = text;
+  promptPanel.classList.toggle('playing', playing);
+  fitPrompt();
+}
+
+// The prompt is read off a projector, so its box fills the space from its top down to the bottom of the
+// screen (less the layout's bottom padding) and the font is the largest size whose text fits in it.
+const PROMPT_FONT = { min: 12, max: 88 };
+function docTop(el) { // offsetTop chain: unaffected by the takes column's slide-in transform
+  let y = 0;
+  for (let e = el; e; e = e.offsetParent) y += e.offsetTop;
+  return y;
+}
+function fitPrompt() {
+  if (promptPanel.hidden || layout.dataset.stage !== 'takes' || !promptText.textContent) return;
+  const padBottom = parseFloat(getComputedStyle(layout).paddingBottom) || 0;
+  const avail = Math.floor(window.innerHeight - docTop(promptText) - padBottom);
+  promptText.style.height = `${Math.max(60, avail)}px`;
+  let lo = PROMPT_FONT.min;
+  let hi = PROMPT_FONT.max;
+  while (hi - lo > 0.25) {
+    const mid = (lo + hi) / 2;
+    promptText.style.fontSize = `${mid}px`;
+    if (promptText.scrollHeight <= promptText.clientHeight) lo = mid; else hi = mid;
+  }
+  promptText.style.fontSize = `${Math.floor(lo * 4) / 4}px`;
+}
+window.addEventListener('resize', fitPrompt);
+new ResizeObserver(() => fitPrompt()).observe(document.querySelector('.takes')); // column width follows the photo's shape
+if (document.fonts) document.fonts.ready.then(fitPrompt);
+
 // -------------------------------------------------------------------- runs
 
 function startRun(id, source) {
@@ -442,8 +515,10 @@ function startRun(id, source) {
   run = { id, token: runToken, done: false, source };
   shotLoaded = false;
   heldShot = false;
+  promptMode = null;
   shot.removeAttribute('src');
   for (const t of Object.values(takes)) clearTake(t, 'Writing prompt…');
+  renderPrompt();
   showMessage('');
   renderViewfinder();
   poll(id, runToken);

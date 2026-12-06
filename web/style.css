@@ -1,3 +1,12 @@
+/* iA Writer Quattro, bundled (web/fonts, SIL OFL 1.1): body text is set in it at medium (500) and up. */
+@font-face {
+  font-family: "iA Writer Quattro";
+  src: url("/fonts/iAWriterQuattroV.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
   --bg: #dcdcd8;
   --card: #f0f0ec;
@@ -9,8 +18,8 @@
   --ok: #1f8a3b;
   --bad: #c62d1f;
   --vf: #1c1c1a;
-  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, Menlo, "SF Mono", Monaco, Consolas, monospace;
+  --sans: var(--mono); /* one face everywhere: headings use it too, at 700 */
+  --mono: "iA Writer Quattro", Menlo, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -19,7 +28,7 @@
 html, body { margin: 0; }
 body {
   min-width: 960px;
-  font: 14px/1.4 var(--sans);
+  font: 500 14px/1.4 var(--mono);
   color: var(--ink);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -66,7 +75,7 @@ body {
   border: 1.5px solid var(--ink);
   border-radius: 4px;
   background: var(--card);
-  font: 12px/1.2 var(--mono);
+  font: 500 12px/1.2 var(--mono);
   white-space: nowrap;
 }
 .dot {
@@ -85,6 +94,7 @@ body {
 
 .layout {
   display: grid;
+  --ar: 1.3333; /* viewfinder aspect ratio, set by app.js from the image on show (camera frames are 4:3) */
   grid-template-columns: auto minmax(0, 1fr); /* photo column is as wide as the viewfinder */
   gap: 32px;
   max-width: 1376px;
@@ -100,7 +110,7 @@ body {
   margin-bottom: 10px;
 }
 .label {
-  font: 12.5px/1.2 var(--mono);
+  font: 500 12.5px/1.2 var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -109,16 +119,24 @@ body {
 
 /* -------------------------------------------------------------- viewfinder */
 
-/* Portrait 9:16 (the iPhone sample photos), as tall as the screen allows: the viewport minus the
-   header, labels, capture button and paddings (--vf-chrome). The camera's 4:3 frames letterbox inside. */
+/* The viewfinder has the shape of the image on show (--ar) and is as big as fits: at most the viewport
+   height minus the header, labels, capture button and paddings (--vf-chrome), and at most --vf-max-w
+   wide (most of the screen while it's alone, about half once the takes are beside it). The column
+   width is set rather than sized to content, so long messages wrap instead of widening it. */
 .photo-col {
-  --vf-chrome: 270px;
-  --vf-h: max(440px, calc(100vh - var(--vf-chrome)));
-  width: calc(var(--vf-h) * 9 / 16); /* fixed, so long messages wrap instead of widening the column */
+  --vf-chrome: 204px; /* header 58 + padding 30 + labels 25 + capture row 48 + padding 40, rounded up */
+  --vf-h: max(360px, calc(100vh - var(--vf-chrome)));
+  --vf-max-w: calc((min(100vw, 1376px) - 96px) * 0.56);
+  width: max(240px, min(var(--vf-max-w), var(--vf-h) * var(--ar)));
 }
+.layout[data-stage="idle"] { grid-template-columns: minmax(0, 1fr); }
+.layout[data-stage="idle"] .photo-col { --vf-max-w: min(1100px, 100vw - 64px); justify-self: center; }
+.layout[data-stage="idle"] .takes-col { display: none; }
+.layout[data-stage="takes"] .takes-col { animation: rise 0.35s ease-out; }
 .viewfinder {
   position: relative;
-  height: var(--vf-h);
+  width: 100%;
+  aspect-ratio: var(--ar);
   border-radius: 6px;
   background: var(--vf);
   overflow: hidden;
@@ -145,7 +163,7 @@ body {
   margin: 0;
   padding: 0 40px;
   color: #d8d8d2;
-  font: 13.5px/1.4 var(--mono);
+  font: 500 13.5px/1.4 var(--mono);
   text-align: center;
   white-space: nowrap;
 }
@@ -198,7 +216,7 @@ body {
   border-radius: 4px;
   background: rgba(28, 28, 26, 0.78);
   color: #fff;
-  font: 13.5px/1.2 var(--mono);
+  font: 500 13.5px/1.2 var(--mono);
   letter-spacing: 0.04em;
   pointer-events: none;
 }
@@ -207,41 +225,48 @@ body {
 
 /* ----------------------------------------------------------------- capture */
 
-.capture {
+.capture-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
-  width: 100%;
-  height: 64px;
-  margin-top: 16px;
-  border: 2px solid var(--ink);
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--ink);
-  font: 700 19px/1 var(--mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: transform 0.06s ease, filter 0.15s ease;
+  gap: 14px;
+  min-height: 36px; /* a long error wraps rather than being cut */
+  margin-top: 12px;
 }
-.capture:hover { filter: brightness(1.05); }
-.capture:active, .capture.pressed { transform: translateY(1px); filter: brightness(0.94); }
-.capture:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.capture[aria-disabled="true"] { opacity: 0.55; cursor: default; }
-.capture[aria-disabled="true"]:hover { filter: none; }
-.capture kbd {
-  padding: 5px 10px;
+.capture {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 34px;
+  padding: 0 14px 0 12px;
   border: 1.5px solid var(--ink);
   border-radius: 4px;
-  font: 500 11.5px/1 var(--mono);
-  letter-spacing: 0.1em;
+  background: var(--card);
+  color: var(--ink);
+  font: 600 12px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.06s ease, background 0.15s ease;
 }
+.capture::before { /* record dot */
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.capture:hover { background: #fff; }
+.capture:active, .capture.pressed { transform: translateY(1px); background: #e4e4df; }
+.capture:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.capture[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.capture[aria-disabled="true"]:hover { background: var(--card); }
 .message {
-  min-height: 1.4em;
-  margin: 10px 2px 0;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   color: var(--ink-2);
-  font: 12px/1.4 var(--mono);
+  font: 500 12px/1.3 var(--mono);
 }
 .message.error { color: var(--bad); }
 
@@ -270,7 +295,7 @@ body {
   font: 700 25px/1 var(--sans);
 }
 .take-text h2 { margin: 0 0 4px; font: 700 20px/1.15 var(--sans); letter-spacing: -0.005em; }
-.take-text p { margin: 0; color: var(--ink-2); font: 12.5px/1.5 var(--mono); }
+.take-text p { margin: 0; color: var(--ink-2); font: 500 12.5px/1.5 var(--mono); }
 
 .wave { min-width: 0; }
 .wave-canvas { display: block; width: 100%; height: 44px; }
@@ -279,7 +304,7 @@ body {
   margin: 8px 0 0;
   overflow: hidden;
   color: var(--ink-2);
-  font: 12.5px/1.3 var(--mono);
+  font: 500 12.5px/1.3 var(--mono);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -332,9 +357,42 @@ body {
   border-right: 4px solid var(--ink);
 }
 
+/* ------------------------------------------------------------------ prompt */
+
+.prompt-panel { margin-top: 26px; }
+.prompt-text {
+  margin: 0;
+  padding: 20px 24px;
+  border: 2px solid var(--ink);
+  border-left-width: 8px;
+  border-radius: 6px;
+  background: var(--card);
+  font: 500 17px/1.4 var(--mono); /* size set by fitPrompt() in app.js */
+  overflow: hidden;
+}
+.prompt-panel.playing .prompt-text { border-left-color: var(--accent); }
+
+/* Short screens (a 720p projector, a browser that isn't fullscreen): tighter cards and spacing,
+   so the prompt keeps as much height, and so as big a font, as possible. */
+@media (max-height: 820px) {
+  .layout { padding-top: 18px; padding-bottom: 20px; }
+  .photo-col { --vf-chrome: 172px; }
+  .takes { gap: 10px; }
+  .take { min-height: 0; padding: 10px 18px; }
+  .tile { width: 40px; height: 40px; font-size: 21px; }
+  .take-text h2 { margin-bottom: 2px; font-size: 18px; }
+  .take-text p { line-height: 1.35; }
+  .wave-canvas { height: 36px; }
+  .take-status { margin-top: 4px; }
+  .play { width: 42px; height: 42px; }
+  .prompt-panel { margin-top: 14px; }
+  .prompt-text { padding: 14px 20px; }
+}
+
 /* ------------------------------------------------------------------ motion */
 
 @keyframes pulse { 50% { opacity: 0.35; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes flash { 0% { opacity: 0.85; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -344,7 +402,7 @@ body {
 
 @media (max-width: 1180px) {
   .layout { gap: 24px; padding: 24px; }
-  .photo-col { --vf-chrome: 250px; }
+  .photo-col { --vf-chrome: 182px; }
   .top { padding: 12px 24px; } /* .layout is narrower than its max-width here */
   .take { grid-template-columns: 44px minmax(140px, 190px) minmax(100px, 1fr) 46px; gap: 16px; padding: 16px; }
   .tile { width: 44px; height: 44px; font-size: 23px; }

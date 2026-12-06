@@ -12,7 +12,7 @@ GET  /api/camera/stream   MJPEG live preview (multipart/x-mixed-replace; boundar
 GET  /api/status          {"camera": {"connected", "port", "error"}, "audio": {"ready"}}
 GET  /api/runs/{id}       run.json
 GET  /runs/{id}/{file}    image.jpg | score.wav | capture.wav | express.wav  ("canned" -> demo/canned/)
-GET  /, /app.js, /style.css
+GET  /, /app.js, /style.css, /fonts/iAWriterQuattroV.ttf
 """
 from __future__ import annotations
 
@@ -36,6 +36,9 @@ STATIC = {  # url path -> (file in web/, content type)
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    # iA Writer Quattro, variable weight 400-700 (SIL OFL 1.1, web/fonts/iAWriterQuattro-LICENSE.md),
+    # from github.com/iaolo/iA-Fonts @ c6588670; bundled so the demo needs no network
+    "/fonts/iAWriterQuattroV.ttf": ("fonts/iAWriterQuattroV.ttf", "font/ttf"),
 }
 RUN_FILES = {
     "image.jpg": "image/jpeg",

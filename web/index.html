@@ -18,7 +18,7 @@
     </div>
   </header>
 
-  <main class="layout">
+  <main id="layout" class="layout" data-stage="idle">
     <section class="photo-col" aria-label="Photo">
       <div class="label-row">
         <span class="label">01 · Photo</span>
@@ -39,10 +39,12 @@
       </div>
       <input id="file" type="file" accept=".jpg,.jpeg,.heic,.heif,image/jpeg,image/heic,image/heif" hidden>
 
-      <button id="capture" class="capture" type="button">
-        <span id="capture-label">Capture</span><kbd>Space</kbd>
-      </button>
-      <p id="message" class="message" aria-live="polite"></p>
+      <div class="capture-row">
+        <button id="capture" class="capture" type="button" aria-keyshortcuts="Space">
+          <span id="capture-label">Capture</span>
+        </button>
+        <p id="message" class="message" aria-live="polite"></p>
+      </div>
     </section>
 
     <section class="takes-col" aria-label="Three takes">
@@ -89,6 +91,14 @@
           <button class="play" type="button" disabled aria-label="Play Express"></button>
         </li>
       </ol>
+
+      <section id="prompt-panel" class="prompt-panel" aria-live="polite" hidden>
+        <div class="label-row">
+          <span class="label">03 · Prompt</span>
+          <span id="prompt-take" class="label muted"></span>
+        </div>
+        <p id="prompt-text" class="prompt-text"></p>
+      </section>
     </section>
   </main>
   <script src="/app.js"></script>
