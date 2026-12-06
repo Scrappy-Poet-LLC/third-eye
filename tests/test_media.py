@@ -21,35 +21,76 @@ def head(path: Path) -> bytes:
         return f.read(64)
 
 
-class Sniff(unittest.TestCase):
-    @unittest.skipUnless(JPG.exists(), "sample JPEG missing")
-    def test_real_jpeg(self):
-        self.assertEqual(media.sniff(head(JPG)), "jpg")
+FIXTURE = Path(__file__).parent / "fixtures" / "camera" / "photo.jpg"  # a plain JPEG, no EXIF
 
-    @unittest.skipUnless(HEIC.exists(), "sample HEIC missing")
-    def test_real_heic(self):
-        self.assertEqual(media.sniff(head(HEIC)), "heic")
 
-    def test_synthetic_heif_brands(self):
-        # major brand heic
-        self.assertEqual(media.sniff(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"), "heic")
-        # major brand mif1 only
-        self.assertEqual(media.sniff(b"\x00\x00\x00\x10ftypmif1\x00\x00\x00\x00"), "heic")
-        # heic only as a compatible brand
-        self.assertEqual(media.sniff(b"\x00\x00\x00\x18ftypXXXX\x00\x00\x00\x00abcdheic"), "heic")
+@unittest.skipUnless(HAVE_TOOLS, "sips/exiftool missing")
+class Decodable(unittest.TestCase):
+    """Uploads are accepted in any format macOS decodes; the content decides, never the name."""
 
-    def test_junk(self):
-        cases = [
-            b"", b"\xff", b"\xff\xd8", b"hello world" * 10, b"\x89PNG\r\n\x1a\n" + b"\x00" * 56,
-            b"GIF89a" + b"\x00" * 58, b"%PDF-1.7\n" + b"\x00" * 55,
-            b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41",  # MP4
-            b"\x00\x00\x00\x1cftypavif\x00\x00\x00\x00avifmif1"[:12] + b"\x00" * 4,  # truncated to just avif
-            b"\x00\x00\x00\x08ftyp",
-            b"<html><script>alert(1)</script>",
-        ]
-        for data in cases:
-            with self.subTest(data=data[:16]):
-                self.assertIsNone(media.sniff(data))
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def convert(self, fmt: str, name: str) -> Path:
+        out = self.dir / name
+        subprocess.run(["sips", "-s", "format", fmt, str(FIXTURE), "--out", str(out)],
+                       capture_output=True, check=True)
+        # camera settings, written as a camera or photo editor would have
+        subprocess.run(["exiftool", "-q", "-q", "-overwrite_original", "-ExposureTime=1/60", "-FNumber=2.8",
+                        "-ISO=200", str(out)], capture_output=True, check=True)
+        return out
+
+    def test_image_formats(self):
+        for fmt, name, ext in [("jpeg", "a.jpg", "jpg"), ("png", "a.png", "png"), ("tiff", "a.tiff", "tif"),
+                               ("heic", "a.heic", "heic")]:
+            with self.subTest(fmt=fmt):
+                path = self.convert(fmt, name)
+                self.assertTrue(media.decodable(path))
+                exif = media.read_exif(path)
+                self.assertEqual(media.file_ext(exif), ext)
+                self.assertIsNotNone(exif.get("ExposureTime"), exif)  # settings survive -> no 422
+
+    def test_name_is_ignored(self):
+        path = self.dir / "photo.upload"
+        path.write_bytes(FIXTURE.read_bytes())
+        self.assertTrue(media.decodable(path))
+        self.assertEqual(media.file_ext(media.read_exif(path)), "jpg")
+
+    def test_not_images(self):
+        data = FIXTURE.read_bytes()
+        cases = {
+            "empty": b"",
+            "text": b"hello world" * 10,
+            # cut before the frame header; a JPEG cut later still reports its size here and fails
+            # later, in normalise, as a run error
+            "truncated jpeg": data[:200],
+            "pdf": b"%PDF-1.4\n%%EOF\n",
+            "html": b"<html><script>alert(1)</script>",
+            "mp4 header": b"\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41" + b"\x00" * 64,
+        }
+        for label, blob in cases.items():
+            with self.subTest(label):
+                path = self.dir / "junk.upload"
+                path.write_bytes(blob)
+                self.assertFalse(media.decodable(path))
+
+    def test_missing_file(self):
+        self.assertFalse(media.decodable(self.dir / "nope.upload"))
+
+
+class FileExt(unittest.TestCase):
+    def test_values(self):
+        self.assertEqual(media.file_ext({"FileTypeExtension": "JPG"}), "jpg")
+        self.assertEqual(media.file_ext({"FileTypeExtension": "dng"}), "dng")
+        self.assertEqual(media.file_ext({}), "img")
+        self.assertEqual(media.file_ext({"FileTypeExtension": "../x"}), "img")
+        self.assertEqual(media.file_ext({"FileTypeExtension": 7}), "7")
 
 
 class RedactGps(unittest.TestCase):
@@ -79,7 +120,7 @@ class Normalise(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             dst = Path(d) / "image.jpg"
             media.normalise(JPG, dst, exif.get("Orientation"))
-            self.assertEqual(media.sniff(head(dst)), "jpg")
+            self.assertEqual(head(dst)[:3], b"\xff\xd8\xff")
             out = subprocess.run(
                 ["exiftool", "-j", "-n", "-a", "-G1", "-ImageWidth", "-ImageHeight", "-Orientation",
                  "-gps:all", "-ICC_Profile:ProfileDescription", str(dst)],
@@ -105,7 +146,7 @@ class Normalise(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             dst = Path(d) / "image.jpg"
             media.normalise(HEIC, dst, exif.get("Orientation"))
-            self.assertEqual(media.sniff(head(dst)), "jpg")
+            self.assertEqual(head(dst)[:3], b"\xff\xd8\xff")
             allout = subprocess.run(["exiftool", "-a", "-G1", "-s", "-n", str(dst)],
                                     capture_output=True, text=True, check=True).stdout
             self.assertNotIn("GPS", allout)

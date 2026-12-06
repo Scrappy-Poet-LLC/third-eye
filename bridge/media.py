@@ -1,4 +1,4 @@
-"""Image ingest (sniff, EXIF, normalise) and WAV levelling. macOS tools: exiftool, sips."""
+"""Image ingest (decode check, EXIF, normalise) and WAV levelling. macOS tools: exiftool, sips."""
 from __future__ import annotations
 
 import array
@@ -14,8 +14,8 @@ EXIF_TAGS = (
     "ExposureTime", "FNumber", "ISO", "LightValue", "FocalLength", "FocalLengthIn35mmFormat",
     "DateTimeOriginal", "OffsetTimeOriginal", "Flash", "Orientation", "Make", "Model",
     "GPSLatitude", "GPSLongitude",
+    "FileTypeExtension",  # from the file's content, not its name: "jpg", "heic", "png", "dng", ...
 )
-HEIF_BRANDS = {b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1"}
 # EXIF Orientation -> sips args that make the image upright. -r is clockwise. sips flips before it
 # rotates whatever the argument order (checked on a synthetic image), so 5 (transpose) is
 # flip-then-rotate-270 and 7 (transverse) is flip-then-rotate-90.
@@ -30,16 +30,30 @@ SIPS_ORIENT = {
 }
 
 
-def sniff(data: bytes) -> str | None:
-    """'jpg', 'heic', or None. Content-Type is never trusted."""
-    if data[:3] == b"\xff\xd8\xff":
-        return "jpg"
-    if len(data) >= 12 and data[4:8] == b"ftyp":
-        box_len = int.from_bytes(data[:4], "big")
-        brands = {data[8:12]} | {data[i:i + 4] for i in range(16, min(box_len, 64), 4)}
-        if brands & HEIF_BRANDS:
-            return "heic"
-    return None
+def decodable(path: Path) -> bool:
+    """True if macOS can decode the file as an image (any format sips reads: JPEG, HEIC, PNG, TIFF,
+    WebP, AVIF, camera RAW/DNG, ...). sips reads the pixel size from the content, whatever the name;
+    junk and truncated files have no size, and PDFs report 0 x 0."""
+    try:
+        out = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(path)],
+                             capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    size = {}
+    for line in out.splitlines():
+        key, _, value = line.strip().partition(": ")
+        if key in ("pixelWidth", "pixelHeight"):
+            try:
+                size[key] = float(value)
+            except ValueError:
+                return False
+    return size.get("pixelWidth", 0) > 0 and size.get("pixelHeight", 0) > 0
+
+
+def file_ext(exif: dict) -> str:
+    """Extension for the stored original, from exiftool's content-based file type."""
+    ext = str(exif.get("FileTypeExtension") or "").lower()
+    return ext if ext.isalnum() and len(ext) <= 5 else "img"
 
 
 def read_exif(path: Path) -> dict:

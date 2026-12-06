@@ -183,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(413, f"That photo is too big (limit {config.MAX_UPLOAD // (1024 * 1024)} MB).",
                                {"Connection": "close"})
         if length <= 0:
-            return self._error(415, "That file isn't a JPEG or HEIC photo.")
+            return self._error(415, pipeline.NOT_AN_IMAGE)
         data = self.rfile.read(length)
         if len(data) != length:
             self.close_connection = True

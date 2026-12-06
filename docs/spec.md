@@ -9,7 +9,7 @@ Working notes for the two of us. A photo taken with a real camera goes in. Three
 - **Live timing (measured, 7 s clips, Sonnet, warm, polled from the client):** first prompt about 2.7 s, first clip about 4.5 s, all three about 7.9 s (medians of 14 runs; ranges 4.3–5.6 s and 7.6–9.0 s). 20 s clips: first about 5.7 s, all about 11.7 s. The first run straight after start-up: 5.3 s and 8.7 s. Before the persistent worker and the Claude spares it was about 6 s and 11 s.
 - **Latency budget, first clip (7 s):** upload and EXIF check about 0.15 s, normalise and map about 0.4 s, Claude about 2.2 s, render about 1.7 s. Claude is now the largest part.
 - **Camera (live demo):** a Seeed XIAO ESP32S3 Sense + OV3660 on USB running the partner's `UsbCamera.ino`. The bridge owns its serial port (`bridge/camera.py`): auto-discovery by Espressif VID 0x303A, 2 s boot wait, `s`, `p` → `PONG ok`, `v` (live 320x240 preview), and `c` → `IMG` 1600x1200 JPEG with sensor readings. EXIF is added with the kit's own `add_exif`/`exposure_from_sensor` (vendored unchanged in `bridge/camera_kit/`), **with no location**. The photo then goes through `accept()` like an upload. Unplug/replug is handled (retry every 2 s). Dropped photos still work.
-- **Input:** a photo from the USB camera (EXIF written by the kit's code from the sensor registers: shutter, ISO, nominal f/2.0, no GPS), or a dropped photo with real camera EXIF, e.g. an iPhone HEIC/JPEG. Confirmed: AirDrop keeps the EXIF, including GPS, for both HEIC and JPEG (both sample photos arrived that way). **No EXIF means a reject, with no fallback.** Vendor-specific fields are never relied on; optional standard fields degrade gracefully.
+- **Input:** a photo from the USB camera (EXIF written by the kit's code from the sensor registers: shutter, ISO, nominal f/2.0, no GPS), or a dropped photo with real camera EXIF in any format macOS decodes (JPEG, HEIC, PNG, TIFF, WebP, AVIF, RAW/DNG, ...), e.g. an iPhone HEIC/JPEG. Confirmed: AirDrop keeps the EXIF, including GPS, for both HEIC and JPEG (both sample photos arrived that way). **No EXIF means a reject, with no fallback.** Vendor-specific fields are never relied on; optional standard fields degrade gracefully.
 - **Prompts:** SA3 tag prefix plus descriptive prose, about 40–70 words (sized for 7 s). No "loop", no titles, no slot templates. Hidden in the UI and saved in the run folder.
 - **Settings → descriptors:** fixed rules in code (below), not Claude's judgement.
 - **GPS:** sent to Claude as a coarse location (1 dp, about 10 km) for regional flavour. Never logged or served at full precision.
@@ -28,7 +28,7 @@ Working notes for the two of us. A photo taken with a real camera goes in. Three
 
 ```
 POST /api/runs (raw bytes)
-  sync:  size cap → sniff JPEG FFD8FF / HEIF ftyp → exiftool allowlist, required fields → 4xx {message}
+  sync:  size cap → decodable by sips (any format macOS reads; content, not name) → exiftool allowlist, required fields → 4xx {message}
          → busy lock, else 409 → 202 {id}
   async: normalise → map → 3 concurrent claude calls (one per mode)
          → render worker: one clip at a time, in prompt-arrival order (each then levelled, published) → done

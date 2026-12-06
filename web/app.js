@@ -566,7 +566,7 @@ async function poll(id, token) {
 const FALLBACK = {
   409: BUSY_MSG,
   413: 'That photo is too big.',
-  415: "That file isn't a JPEG or HEIC photo.",
+  415: "That file isn't an image this Mac can open.",
   503: OFFLINE_MSG,
   504: 'The camera took too long to answer — try again.',
 };

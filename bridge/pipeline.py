@@ -69,25 +69,31 @@ def _write_json(path: Path, data: dict) -> None:
 
 # ---------------------------------------------------------------- intake (synchronous)
 
+NOT_AN_IMAGE = "That file isn't an image this Mac can open."
+
+
 def accept(data: bytes, seconds: float | None = None) -> str:
     """Validate an upload, take the busy lock and start the pipeline. Returns the run id.
 
+    Any image format macOS can decode is accepted; what a photo must have is its camera settings.
     Raises Rejected(415|422|409). Size is checked by the caller before the body is read.
     """
-    ext = media.sniff(data)
-    if ext is None:
-        raise Rejected(415, "That file isn't a JPEG or HEIC photo.")
+    if not data:
+        raise Rejected(415, NOT_AN_IMAGE)
 
     config.RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".incoming-", suffix=f".{ext}", dir=config.RUNS_DIR)
+    fd, tmp_name = tempfile.mkstemp(prefix=".incoming-", suffix=".upload", dir=config.RUNS_DIR)
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+        if not media.decodable(tmp):
+            raise Rejected(415, NOT_AN_IMAGE)
         try:
             exif = media.read_exif(tmp)
         except Exception:
             raise Rejected(415, "Couldn't read that photo's metadata.")
+        ext = media.file_ext(exif)
         try:
             exif_map.require_settings(exif)
         except exif_map.MissingCameraSettings as e:

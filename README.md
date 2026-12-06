@@ -32,8 +32,8 @@ others and notes the failure. See `docs/spec.md` for the design.
 - The USB camera: a Seeed XIAO ESP32S3 Sense with the OV3660, running the partner's
   `UsbCamera.ino` firmware, plugged in with a USB-C **data** cable (see "Camera" below). Optional:
   without it the page still takes dropped photos.
-- Dropped photos must have real camera EXIF: ExposureTime, FNumber and ISO. iPhone HEIC/JPEG
-  works. A photo without those settings is rejected with 422.
+- Dropped photos can be any image format macOS opens (JPEG, HEIC, PNG, TIFF, WebP, AVIF,
+  RAW/DNG, ...) but must have real camera EXIF: ExposureTime, FNumber and ISO. A photo without those settings is rejected with 422.
 
 ## Run
 
